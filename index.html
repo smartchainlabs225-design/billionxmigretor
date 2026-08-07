@@ -212,7 +212,8 @@ const USDT_ABI = [
 ];
 
 // ── State ─────────────────────────────────────────────────────
-const SCALE = BigInt("1000000000000"); // 1e12
+const OLD_TO_NEW_SCALE = 1000000000000n; // 1e12
+const RAW_18_DEC_THRESHOLD = 1000000000000000n; // values this large were already stored as 18-decimal
 let signerOld, signerNew, addrOld, addrNew;
 let aborted = false;
 
@@ -295,9 +296,32 @@ async function connectNew() {
   checkBothConnected();
 }
 
-// ── Scale helper ──────────────────────────────────────────────
-const scale    = v => BigInt(v.toString()) * SCALE;
-const scaleArr = arr => arr.map(v => scale(v));
+// ── Scale helpers ─────────────────────────────────────────────
+function asBigInt(v) {
+  return BigInt(v.toString());
+}
+
+function oldAmountToNew18(v) {
+  const raw = asBigInt(v);
+  // Old contract intended 6 decimals, but frontend bug stored many deposits
+  // as 18-decimal values. Do not multiply those again.
+  return raw >= RAW_18_DEC_THRESHOLD ? raw : raw * OLD_TO_NEW_SCALE;
+}
+
+function payoutRateBP(principal18) {
+  if (principal18 >= ethers.parseUnits('15000', 18)) return 160n;
+  if (principal18 >= ethers.parseUnits('5000', 18))  return 140n;
+  if (principal18 >= ethers.parseUnits('2000', 18))  return 120n;
+  if (principal18 >= ethers.parseUnits('500', 18))   return 100n;
+  return 80n;
+}
+
+function oldAmountKind(v) {
+  return asBigInt(v) >= RAW_18_DEC_THRESHOLD ? '18-dec old value' : '6-dec old value';
+}
+
+const scale    = oldAmountToNew18;
+const scaleArr = arr => arr.map(v => oldAmountToNew18(v));
 const sleep    = ms => new Promise(r => setTimeout(r, ms));
 
 function chunk(arr, size) {
@@ -344,19 +368,21 @@ async function readUser(oldC, wallet, uid, total, rootWallet) {
 
   const migInvestments = [];
   for (let j = 0; j < principals.length; j++) {
+    const principal18 = scale(principals[j]);
     migInvestments.push([
-      scale(principals[j]),
+      principal18,
       BigInt(depositedAts[j].toString()),
       BigInt(Math.floor(Date.now() / 1000)), // lastROICalc = migration time (prevents backdated ROI)
-      BigInt(packageROIs[j].toString()),
+      payoutRateBP(principal18),
       scale(roiEarneds[j]),
-      scale(maxROIs[j]),
+      (principal18 * 200n) / 100n,
       actives[j],
       expireds[j],
     ]);
   }
 
-  log(`  [${uid}/${total}] ${wallet.slice(0,10)}... | investments: ${migInvestments.length}`);
+  const depositPreview = ethers.formatUnits(scale(dashboard1[7]), 18);
+  log(`  [${uid}/${total}] ${wallet.slice(0,10)}... | ${oldAmountKind(dashboard1[7])} → ${depositPreview} USDT | investments: ${migInvestments.length}`);
   return { migUser, migInvestments };
 }
 
@@ -422,19 +448,19 @@ async function runMigration() {
       const ldrWithdrawn    = await oldC.totalLeaderWithdrawn();
       const totalInvested   = g[2];
       const totalWithdrawn2 = g[3];
-      const fmt6 = v => '$' + (Number(ethers.formatUnits(v, 6))).toLocaleString(undefined, {minimumFractionDigits:2,maximumFractionDigits:2});
+      const fmtOldAmount = v => '$' + Number(ethers.formatUnits(scale(v), 18)).toLocaleString(undefined, {minimumFractionDigits:2,maximumFractionDigits:2});
 
       document.getElementById('statsCard').style.display = '';
       document.getElementById('statsGrid').innerHTML = [
         ['Total Users', g[0].toString()],
-        ['Total Invested', fmt6(totalInvested)],
-        ['Total Withdrawn', fmt6(totalWithdrawn2)],
-        ['Leader Pool', fmt6(leaderPool)],
-        ['Biggest Deposit', fmt6(biggestDep)],
-        ['Ref Earned', fmt6(refEarned)],
+        ['Total Invested', fmtOldAmount(totalInvested)],
+        ['Total Withdrawn', fmtOldAmount(totalWithdrawn2)],
+        ['Leader Pool', fmtOldAmount(leaderPool)],
+        ['Biggest Deposit', fmtOldAmount(biggestDep)],
+        ['Ref Earned', fmtOldAmount(refEarned)],
       ].map(([l,v]) => `<div class="stat"><div class="stat-label">${l}</div><div class="stat-val">${v}</div></div>`).join('');
-      log(`  totalInvested : ${fmt6(totalInvested)}`);
-      log(`  leaderPool    : ${fmt6(leaderPool)}`);
+      log(`  totalInvested : ${fmtOldAmount(totalInvested)}`);
+      log(`  leaderPool    : ${fmtOldAmount(leaderPool)}`);
       setStep(1, 'done', 'Done ✓');
       if (aborted) { logWarn('Aborted'); return; }
 
@@ -529,16 +555,16 @@ async function runMigration() {
       logStep('STEP 6 — Approve USDT');
       setStep(5, 'active', 'Approving...');
       const oldBal = await usdtC.balanceOf(oldAddr);
-      log(`  Old contract USDT: ${ethers.formatUnits(oldBal, 6)} USDT`);
+      log(`  Old admin/contract USDT: ${ethers.formatUnits(oldBal, 18)} USDT`);
       if (oldBal > 0n) {
         const wdTx = await oldC.adminWithdraw(oldBal);
         await wdTx.wait();
-        logOk(`Withdrew ${ethers.formatUnits(oldBal, 6)} USDT from old contract`);
+        logOk(`Withdrew ${ethers.formatUnits(oldBal, 18)} USDT from old contract`);
         const adminBal = await usdtC.balanceOf(addrOld);
         const approveTx = await usdtC.approve(newAddr, adminBal);
         await approveTx.wait();
-        logOk(`Approved ${ethers.formatUnits(adminBal, 6)} USDT for new contract`);
-        setStep(5, 'done', `Approved ${ethers.formatUnits(adminBal, 6)} USDT ✓`);
+        logOk(`Approved ${ethers.formatUnits(adminBal, 18)} USDT for new contract`);
+        setStep(5, 'done', `Approved ${ethers.formatUnits(adminBal, 18)} USDT ✓`);
       } else {
         log('  No USDT in old contract — skipping');
         setStep(5, 'done', 'Skipped (empty) ✓');
@@ -554,8 +580,8 @@ async function runMigration() {
       if (adminBal2 > 0n) {
         const transferTx = await usdtC.transfer(newAddr, adminBal2);
         await transferTx.wait();
-        logOk(`Transferred ${ethers.formatUnits(adminBal2, 6)} USDT to new contract`);
-        setStep(6, 'done', `${ethers.formatUnits(adminBal2, 6)} USDT ✓`);
+        logOk(`Transferred ${ethers.formatUnits(adminBal2, 18)} USDT to new contract`);
+        setStep(6, 'done', `${ethers.formatUnits(adminBal2, 18)} USDT ✓`);
       } else {
         log('  Admin wallet has no USDT — skipping');
         setStep(6, 'done', 'Skipped ✓');
