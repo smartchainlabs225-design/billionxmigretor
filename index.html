@@ -171,6 +171,7 @@ const NEW_ABI = [
   "function pause() external",
   "function unpause() external",
   "function paused() view returns (bool)",
+  "function rootWallet() view returns (address)",
   "function setMigrationTotals(tuple(uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256)) external",
   "function setMigratedTopLeaders(address[20]) external",
   "function migrateUsers(tuple(address,address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256[10],uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,bool)[],tuple(uint256,uint256,uint256,uint256,uint256,uint256,bool,bool)[][]) external",
@@ -249,7 +250,7 @@ function chunk(arr, size) {
 }
 
 // ── Read user from old contract ───────────────────────────────
-async function readUser(oldC, wallet, uid, total) {
+async function readUser(oldC, wallet, uid, total, rootWallet) {
   const [userId, isActive, referrer] = await oldC.getUserByWallet(wallet);
   const balances      = await oldC.getUserBalances(wallet);
   const teamStats     = await oldC.getUserTeamStats(wallet);
@@ -258,9 +259,12 @@ async function readUser(oldC, wallet, uid, total) {
   const investments   = await oldC.getUserInvestments(wallet);
   const [principals, depositedAts, packageROIs, roiEarneds, maxROIs, actives, expireds] = investments;
 
+  // If no referrer → falls under root wallet (same as contract _resolveRef logic)
+  const resolvedReferrer = (referrer === ethers.ZeroAddress || !referrer) ? rootWallet : referrer;
+
   const migUser = [
     wallet,
-    (referrer === ethers.ZeroAddress || !referrer) ? document.getElementById('oldAddr').value : referrer,
+    resolvedReferrer,
     scale(dashboard1[7]),   // totalDeposit
     scale(dashboard1[8]),   // totalWithdrawn
     scale(balances[0]),     // claimableROI
@@ -286,7 +290,7 @@ async function readUser(oldC, wallet, uid, total) {
     migInvestments.push([
       scale(principals[j]),
       BigInt(depositedAts[j].toString()),
-      BigInt(depositedAts[j].toString()), // lastROICalc reset
+      BigInt(Math.floor(Date.now() / 1000)), // lastROICalc = migration time (prevents backdated ROI)
       BigInt(packageROIs[j].toString()),
       scale(roiEarneds[j]),
       scale(maxROIs[j]),
@@ -322,6 +326,10 @@ async function runMigration() {
   const oldC  = new ethers.Contract(oldAddr,  OLD_ABI,  signer);
   const newC  = new ethers.Contract(newAddr,  NEW_ABI,  signer);
   const usdtC = new ethers.Contract(usdtAddr, USDT_ABI, signer);
+
+  // Fetch rootWallet from new contract — used as fallback referrer for users with no sponsor
+  const rootWallet = await newC.rootWallet();
+  log(`  Root wallet: ${rootWallet}`);
 
   try {
     // ── STEP 1: Pause old ──────────────────────────────────────
@@ -437,7 +445,7 @@ async function runMigration() {
         await sleep(120);
         const wallet = await oldC.idToWallet(uid);
         if (!wallet || wallet === ethers.ZeroAddress) { logWarn(`UID ${uid} no wallet`); continue; }
-        const { migUser, migInvestments } = await readUser(oldC, wallet, uid, totalUsers);
+        const { migUser, migInvestments } = await readUser(oldC, wallet, uid, totalUsers, rootWallet);
         allUsers.push(migUser);
         allInvestments.push(migInvestments);
         setProgress(allUsers.length, totalUsers - 1);
