@@ -133,6 +133,18 @@
     <div class="step" id="s7"><div class="step-num">8</div><div class="step-label">Unpause new contract</div><div class="step-status" id="s7s">Pending</div></div>
   </div>
   <div style="margin-top:14px;">
+    <label>Resume From Step</label>
+    <select id="resumeStep" style="width:100%;background:#0a0e1a;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:10px 12px;font-size:0.9rem;margin-bottom:12px;outline:none;">
+      <option value="0">Step 1 — Pause new contract</option>
+      <option value="1">Step 2 — Read global totals from old</option>
+      <option value="2">Step 3 — Set global totals in new</option>
+      <option value="3">Step 4 — Migrate top leaders</option>
+      <option value="4">Step 5 — Read & migrate all users</option>
+      <option value="5">Step 6 — Approve USDT transfer</option>
+      <option value="6">Step 7 — Transfer USDT to new contract</option>
+      <option value="7">Step 8 — Unpause new contract</option>
+    </select>
+  </div>
     <div style="display:flex;justify-content:space-between;font-size:0.8rem;color:var(--muted);margin-bottom:4px;">
       <span>Progress</span><span id="progLabel">0 / 0 users</span>
     </div>
@@ -377,186 +389,177 @@ async function runMigration() {
   const rootWallet = await newC.rootWallet();
   log(`  Root wallet: ${rootWallet}`);
 
+  const resumeFrom = parseInt(document.getElementById('resumeStep').value) || 0;
+  // Mark skipped steps as done in UI
+  for (let i = 0; i < resumeFrom; i++) setStep(i, 'done', 'Skipped ✓');
+
   try {
     // ── STEP 1: Pause new ──────────────────────────────────────
-    logStep('STEP 1 — Pause New Contract');
-    setStep(0, 'active', 'Pausing...');
-    const newPaused = await newC.paused();
-    if (!newPaused) {
-      const tx = await newC.pause();
-      await tx.wait();
-    } else { log('  Already paused'); }
-    setStep(0, 'done', 'Done ✓');
-    logOk('New contract paused');
-
-    if (aborted) { logWarn('Aborted by user'); return; }
+    if (resumeFrom <= 0) {
+      logStep('STEP 1 — Pause New Contract');
+      setStep(0, 'active', 'Pausing...');
+      const newPaused = await newC.paused();
+      if (!newPaused) { const tx = await newC.pause(); await tx.wait(); }
+      else { log('  Already paused'); }
+      setStep(0, 'done', 'Done ✓');
+      logOk('New contract paused');
+      if (aborted) { logWarn('Aborted by user'); return; }
+    }
 
     // ── STEP 2: Read global totals ─────────────────────────────
-    logStep('STEP 2 — Read Global Totals');
-    setStep(1, 'active', 'Reading...');
-    const g = await oldC.getGlobalDashboard();
-    const leaderPool       = await oldC.leaderPool();
-    const lastLeaderDist   = await oldC.lastLeaderDistribution();
-    const biggestDep       = await oldC.biggestDeposit();
-    const refEarned        = await oldC.totalReferralEarned();
-    const refWithdrawn     = await oldC.totalReferralWithdrawn();
-    const salEarned        = await oldC.totalSalaryEarned();
-    const salWithdrawn     = await oldC.totalSalaryWithdrawn();
-    const ldrEarned        = await oldC.totalLeaderEarned();
-    const ldrWithdrawn     = await oldC.totalLeaderWithdrawn();
-    const totalInvested    = g[2];
-    const totalWithdrawn   = g[3];
+    if (resumeFrom <= 1) {
+      logStep('STEP 2 — Read Global Totals');
+      setStep(1, 'active', 'Reading...');
+      const g               = await oldC.getGlobalDashboard();
+      const leaderPool      = await oldC.leaderPool();
+      const lastLeaderDist  = await oldC.lastLeaderDistribution();
+      const biggestDep      = await oldC.biggestDeposit();
+      const refEarned       = await oldC.totalReferralEarned();
+      const refWithdrawn    = await oldC.totalReferralWithdrawn();
+      const salEarned       = await oldC.totalSalaryEarned();
+      const salWithdrawn    = await oldC.totalSalaryWithdrawn();
+      const ldrEarned       = await oldC.totalLeaderEarned();
+      const ldrWithdrawn    = await oldC.totalLeaderWithdrawn();
+      const totalInvested   = g[2];
+      const totalWithdrawn2 = g[3];
+      const fmt6 = v => '$' + (Number(ethers.formatUnits(v, 6))).toLocaleString(undefined, {minimumFractionDigits:2,maximumFractionDigits:2});
 
-    // Show stats
-    document.getElementById('statsCard').style.display = '';
-    const sg = document.getElementById('statsGrid');
-    const fmt6 = v => '$' + (Number(ethers.formatUnits(v, 6))).toLocaleString(undefined, {minimumFractionDigits:2,maximumFractionDigits:2});
-    sg.innerHTML = [
-      ['Total Users', g[0].toString()],
-      ['Total Invested', fmt6(totalInvested)],
-      ['Total Withdrawn', fmt6(totalWithdrawn)],
-      ['Leader Pool', fmt6(leaderPool)],
-      ['Biggest Deposit', fmt6(biggestDep)],
-      ['Ref Earned', fmt6(refEarned)],
-    ].map(([l,v]) => `<div class="stat"><div class="stat-label">${l}</div><div class="stat-val">${v}</div></div>`).join('');
+      document.getElementById('statsCard').style.display = '';
+      document.getElementById('statsGrid').innerHTML = [
+        ['Total Users', g[0].toString()],
+        ['Total Invested', fmt6(totalInvested)],
+        ['Total Withdrawn', fmt6(totalWithdrawn2)],
+        ['Leader Pool', fmt6(leaderPool)],
+        ['Biggest Deposit', fmt6(biggestDep)],
+        ['Ref Earned', fmt6(refEarned)],
+      ].map(([l,v]) => `<div class="stat"><div class="stat-label">${l}</div><div class="stat-val">${v}</div></div>`).join('');
+      log(`  totalInvested : ${fmt6(totalInvested)}`);
+      log(`  leaderPool    : ${fmt6(leaderPool)}`);
+      setStep(1, 'done', 'Done ✓');
+      if (aborted) { logWarn('Aborted'); return; }
 
-    log(`  totalInvested : ${fmt6(totalInvested)}`);
-    log(`  leaderPool    : ${fmt6(leaderPool)}`);
-    setStep(1, 'done', 'Done ✓');
-
-    if (aborted) { logWarn('Aborted'); return; }
-
-    // ── STEP 3: Set global totals ──────────────────────────────
-    logStep('STEP 3 — Set Global Totals in New Contract');
-    setStep(2, 'active', 'Sending tx...');
-    const totals = [
-      scale(totalInvested),
-      scale(totalWithdrawn),
-      scale(refEarned),
-      scale(refWithdrawn),
-      scale(salEarned),
-      scale(salWithdrawn),
-      scale(ldrEarned),
-      scale(ldrWithdrawn),
-      scale(biggestDep),
-      scale(leaderPool),
-      BigInt(lastLeaderDist.toString()),
-    ];
-    const tx3 = await newC.setMigrationTotals(totals);
-    await tx3.wait();
-    setStep(2, 'done', 'Done ✓');
-    logOk('Global totals set');
-
-    if (aborted) { logWarn('Aborted'); return; }
+      // ── STEP 3: Set global totals ────────────────────────────
+      if (resumeFrom <= 2) {
+        logStep('STEP 3 — Set Global Totals in New Contract');
+        setStep(2, 'active', 'Sending tx...');
+        const totals = [
+          scale(totalInvested), scale(totalWithdrawn2),
+          scale(refEarned), scale(refWithdrawn),
+          scale(salEarned), scale(salWithdrawn),
+          scale(ldrEarned), scale(ldrWithdrawn),
+          scale(biggestDep), scale(leaderPool),
+          BigInt(lastLeaderDist.toString()),
+        ];
+        const tx3 = await newC.setMigrationTotals(totals);
+        await tx3.wait();
+        setStep(2, 'done', 'Done ✓');
+        logOk('Global totals set');
+        if (aborted) { logWarn('Aborted'); return; }
+      }
+    }
 
     // ── STEP 4: Migrate top leaders ────────────────────────────
-    logStep('STEP 4 — Migrate Top Leaders');
-    setStep(3, 'active', 'Reading leaders...');
-    const leaders = [];
-    for (let i = 0; i < 20; i++) {
-      try { leaders.push(await oldC.topLeaders(i)); } catch { leaders.push(ethers.ZeroAddress); }
-      await sleep(80);
+    if (resumeFrom <= 3) {
+      logStep('STEP 4 — Migrate Top Leaders');
+      setStep(3, 'active', 'Reading leaders...');
+      const leaders = [];
+      for (let i = 0; i < 20; i++) {
+        try { leaders.push(await oldC.topLeaders(i)); } catch { leaders.push(ethers.ZeroAddress); }
+        await sleep(80);
+      }
+      while (leaders.length < 20) leaders.push(ethers.ZeroAddress);
+      const tx4 = await newC.setMigratedTopLeaders(leaders);
+      await tx4.wait();
+      setStep(3, 'done', `Done ✓ (${leaders.filter(a=>a!==ethers.ZeroAddress).length} leaders)`);
+      logOk('Leaders migrated');
+      if (aborted) { logWarn('Aborted'); return; }
     }
-    while (leaders.length < 20) leaders.push(ethers.ZeroAddress);
-    const tx4 = await newC.setMigratedTopLeaders(leaders);
-    await tx4.wait();
-    setStep(3, 'done', `Done ✓ (${leaders.filter(a=>a!==ethers.ZeroAddress).length} leaders)`);
-    logOk('Leaders migrated');
-
-    if (aborted) { logWarn('Aborted'); return; }
 
     // ── STEP 5: Read & migrate users ──────────────────────────
-    logStep('STEP 5 — Read & Migrate All Users');
-    setStep(4, 'active', 'Reading users...');
-    const totalUsers = Number(await oldC.totalUsers());
-    log(`  Total users: ${totalUsers}`);
-
-    const allUsers = [], allInvestments = [], failed = [];
-    for (let uid = 2; uid <= totalUsers; uid++) {
-      if (aborted) break;
-      try {
-        await sleep(120);
-        const wallet = await oldC.idToWallet(uid);
-        if (!wallet || wallet === ethers.ZeroAddress) { logWarn(`UID ${uid} no wallet`); continue; }
-        const { migUser, migInvestments } = await readUser(oldC, wallet, uid, totalUsers, rootWallet);
-        allUsers.push(migUser);
-        allInvestments.push(migInvestments);
-        setProgress(allUsers.length, totalUsers - 1);
-      } catch(e) {
-        logErr(`UID ${uid}: ${e.message}`);
-        failed.push(uid);
-      }
-    }
-    log(`  Read ${allUsers.length} users | failed: ${failed.length}`);
-
-    // Batch send
-    const userBatches = chunk(allUsers, batchSz);
-    const invBatches  = chunk(allInvestments, batchSz);
-    let migrated = 0, failedBatches = [];
-
-    for (let b = 0; b < userBatches.length; b++) {
-      if (aborted) break;
-      setStep(4, 'active', `Batch ${b+1}/${userBatches.length}...`);
-      let ok = false;
-      for (let attempt = 1; attempt <= 3; attempt++) {
+    if (resumeFrom <= 4) {
+      logStep('STEP 5 — Read & Migrate All Users');
+      setStep(4, 'active', 'Reading users...');
+      const totalUsers = Number(await oldC.totalUsers());
+      log(`  Total users: ${totalUsers}`);
+      const allUsers = [], allInvestments = [], failed = [];
+      for (let uid = 2; uid <= totalUsers; uid++) {
+        if (aborted) break;
         try {
-          const tx = await newC.migrateUsers(userBatches[b], invBatches[b], { gasLimit: 6000000 });
-          await tx.wait();
-          migrated += userBatches[b].length;
-          logOk(`Batch ${b+1}/${userBatches.length} — tx: ${tx.hash.slice(0,18)}...`);
-          ok = true;
-          break;
-        } catch(e) {
-          logWarn(`Batch ${b+1} attempt ${attempt} failed: ${e.message.slice(0,80)}`);
-          if (attempt < 3) await sleep(3000);
-        }
+          await sleep(120);
+          const wallet = await oldC.idToWallet(uid);
+          if (!wallet || wallet === ethers.ZeroAddress) { logWarn(`UID ${uid} no wallet`); continue; }
+          const { migUser, migInvestments } = await readUser(oldC, wallet, uid, totalUsers, rootWallet);
+          allUsers.push(migUser);
+          allInvestments.push(migInvestments);
+          setProgress(allUsers.length, totalUsers - 1);
+        } catch(e) { logErr(`UID ${uid}: ${e.message}`); failed.push(uid); }
       }
-      if (!ok) failedBatches.push(b+1);
-      setProgress(migrated, allUsers.length);
-      await sleep(delay);
+      log(`  Read ${allUsers.length} users | failed: ${failed.length}`);
+      const userBatches = chunk(allUsers, batchSz);
+      const invBatches  = chunk(allInvestments, batchSz);
+      let migrated = 0, failedBatches = [];
+      for (let b = 0; b < userBatches.length; b++) {
+        if (aborted) break;
+        setStep(4, 'active', `Batch ${b+1}/${userBatches.length}...`);
+        let ok = false;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            const tx = await newC.migrateUsers(userBatches[b], invBatches[b], { gasLimit: 6000000 });
+            await tx.wait();
+            migrated += userBatches[b].length;
+            logOk(`Batch ${b+1}/${userBatches.length} — tx: ${tx.hash.slice(0,18)}...`);
+            ok = true; break;
+          } catch(e) {
+            logWarn(`Batch ${b+1} attempt ${attempt} failed: ${e.message.slice(0,80)}`);
+            if (attempt < 3) await sleep(3000);
+          }
+        }
+        if (!ok) failedBatches.push(b+1);
+        setProgress(migrated, allUsers.length);
+        await sleep(delay);
+      }
+      setStep(4, failedBatches.length ? 'error' : 'done', `${migrated}/${allUsers.length} users ✓`);
+      logOk(`Users migrated: ${migrated}/${allUsers.length}`);
+      if (failedBatches.length) logWarn(`Failed batches: ${failedBatches.join(', ')} — reduce batch size and retry`);
+      if (aborted) { logWarn('Aborted before USDT transfer'); return; }
     }
-
-    setStep(4, failedBatches.length ? 'error' : 'done', `${migrated}/${allUsers.length} users ✓`);
-    logOk(`Users migrated: ${migrated}/${allUsers.length}`);
-    if (failedBatches.length) logWarn(`Failed batches: ${failedBatches.join(', ')} — reduce batch size and retry`);
-
-    if (aborted) { logWarn('Aborted before USDT transfer'); return; }
 
     // ── STEP 6: Approve USDT ──────────────────────────────────
-    logStep('STEP 6 — Approve USDT');
-    setStep(5, 'active', 'Approving...');
-    const oldBal = await usdtC.balanceOf(oldAddr);
-    log(`  Old contract USDT: ${ethers.formatUnits(oldBal, 6)} USDT`);
-    if (oldBal > 0n) {
-      // First withdraw from old to admin wallet
-      const wdTx = await oldC.adminWithdraw(oldBal);
-      await wdTx.wait();
-      logOk(`Withdrew ${ethers.formatUnits(oldBal, 6)} USDT from old contract`);
-      // Approve new contract
-      const adminBal = await usdtC.balanceOf(addrOld);
-      const approveTx = await usdtC.approve(newAddr, adminBal);
-      await approveTx.wait();
-      logOk(`Approved ${ethers.formatUnits(adminBal, 6)} USDT for new contract`);
-      setStep(5, 'done', `Approved ${ethers.formatUnits(adminBal, 6)} USDT ✓`);
-    } else {
-      log('  No USDT in old contract — skipping');
-      setStep(5, 'done', 'Skipped (empty) ✓');
+    if (resumeFrom <= 5) {
+      logStep('STEP 6 — Approve USDT');
+      setStep(5, 'active', 'Approving...');
+      const oldBal = await usdtC.balanceOf(oldAddr);
+      log(`  Old contract USDT: ${ethers.formatUnits(oldBal, 6)} USDT`);
+      if (oldBal > 0n) {
+        const wdTx = await oldC.adminWithdraw(oldBal);
+        await wdTx.wait();
+        logOk(`Withdrew ${ethers.formatUnits(oldBal, 6)} USDT from old contract`);
+        const adminBal = await usdtC.balanceOf(addrOld);
+        const approveTx = await usdtC.approve(newAddr, adminBal);
+        await approveTx.wait();
+        logOk(`Approved ${ethers.formatUnits(adminBal, 6)} USDT for new contract`);
+        setStep(5, 'done', `Approved ${ethers.formatUnits(adminBal, 6)} USDT ✓`);
+      } else {
+        log('  No USDT in old contract — skipping');
+        setStep(5, 'done', 'Skipped (empty) ✓');
+      }
+      if (aborted) { logWarn('Aborted before transfer'); return; }
     }
 
-    if (aborted) { logWarn('Aborted before transfer'); return; }
-
     // ── STEP 7: Transfer USDT ─────────────────────────────────
-    logStep('STEP 7 — Transfer USDT to New Contract');
-    setStep(6, 'active', 'Transferring...');
-    const adminBal2 = await usdtC.balanceOf(addrOld);
-    if (adminBal2 > 0n) {
-      const transferTx = await usdtC.transfer(newAddr, adminBal2);
-      await transferTx.wait();
-      logOk(`Transferred ${ethers.formatUnits(adminBal2, 6)} USDT to new contract`);
-      setStep(6, 'done', `${ethers.formatUnits(adminBal2, 6)} USDT ✓`);
-    } else {
-      log('  Admin wallet has no USDT — skipping');
-      setStep(6, 'done', 'Skipped ✓');
+    if (resumeFrom <= 6) {
+      logStep('STEP 7 — Transfer USDT to New Contract');
+      setStep(6, 'active', 'Transferring...');
+      const adminBal2 = await usdtC.balanceOf(addrOld);
+      if (adminBal2 > 0n) {
+        const transferTx = await usdtC.transfer(newAddr, adminBal2);
+        await transferTx.wait();
+        logOk(`Transferred ${ethers.formatUnits(adminBal2, 6)} USDT to new contract`);
+        setStep(6, 'done', `${ethers.formatUnits(adminBal2, 6)} USDT ✓`);
+      } else {
+        log('  Admin wallet has no USDT — skipping');
+        setStep(6, 'done', 'Skipped ✓');
+      }
     }
 
     // ── STEP 8: Unpause new ───────────────────────────────────
