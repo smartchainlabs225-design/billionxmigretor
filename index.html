@@ -64,30 +64,20 @@
 <body>
 
 <h1>⚡ BillionX Migration Panel</h1>
-<p class="subtitle">Migrate old contract (1e6) → new contract (1e18) via MetaMask</p>
+<p class="subtitle">Migrate old contract data → new contract via MetaMask. Contract funding is manual and separate.</p>
 
 <!-- Wallet Bar -->
 <div class="card" style="margin-bottom:16px;">
-  <h2>🦊 Admin Wallets</h2>
-  <div class="row">
-    <div>
-      <label>Old Contract Admin <span style="color:var(--muted);font-size:0.72rem;">(adminWithdraw)</span></label>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
-        <div class="dot" id="dotOld"></div>
-        <div id="addrOld" style="font-family:monospace;font-size:0.8rem;flex:1;color:var(--muted);">Not connected</div>
-        <button class="btn-gold" id="btnOld" onclick="connectOld()" style="white-space:nowrap;">Connect Old Admin</button>
-      </div>
-    </div>
-    <div>
-      <label>New Contract Admin <span style="color:var(--muted);font-size:0.72rem;">(pause / migrate / unpause)</span></label>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
-        <div class="dot" id="dotNew"></div>
-        <div id="addrNew" style="font-family:monospace;font-size:0.8rem;flex:1;color:var(--muted);">Not connected</div>
-        <button class="btn-gold" id="btnNew" onclick="connectNew()" style="white-space:nowrap;">Connect New Admin</button>
-      </div>
+  <h2>🦊 Migration Admin Wallet</h2>
+  <div>
+    <label>New Contract Admin <span style="color:var(--muted);font-size:0.72rem;">(pause / migrate / unpause)</span></label>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+      <div class="dot" id="dotNew"></div>
+      <div id="addrNew" style="font-family:monospace;font-size:0.8rem;flex:1;color:var(--muted);">Not connected</div>
+      <button class="btn-gold" id="btnNew" onclick="connectNew()" style="white-space:nowrap;">Connect New Admin</button>
     </div>
   </div>
-  <p style="font-size:0.78rem;color:var(--muted);">⚠️ Connect <b>Old Admin</b> first, then switch MetaMask to <b>New Admin</b> and connect. Both must be connected before starting.</p>
+  <p style="font-size:0.78rem;color:var(--muted);">Only connect the <b>new contract owner/admin wallet</b>. The old contract is read-only. No USDT will be moved by this migration panel.</p>
 </div>
 
 <!-- Config -->
@@ -102,10 +92,6 @@
       <label>New Contract Address</label>
       <input id="newAddr" placeholder="0x... (USDT_UNIT = 1e18)">
     </div>
-  </div>
-  <div>
-    <label>BSC USDT Address</label>
-    <input id="usdtAddr" value="0x55d398326f99059fF775485246999027B3197955">
   </div>
   <div class="row">
     <div>
@@ -128,8 +114,8 @@
     <div class="step" id="s2"><div class="step-num">3</div><div class="step-label">Set global totals in new</div><div class="step-status" id="s2s">Pending</div></div>
     <div class="step" id="s3"><div class="step-num">4</div><div class="step-label">Migrate top leaders</div><div class="step-status" id="s3s">Pending</div></div>
     <div class="step" id="s4"><div class="step-num">5</div><div class="step-label">Read & migrate all users</div><div class="step-status" id="s4s">Pending</div></div>
-    <div class="step" id="s5"><div class="step-num">6</div><div class="step-label">Approve USDT transfer</div><div class="step-status" id="s5s">Pending</div></div>
-    <div class="step" id="s6"><div class="step-num">7</div><div class="step-label">Transfer USDT to new contract</div><div class="step-status" id="s6s">Pending</div></div>
+    <div class="step" id="s5"><div class="step-num">6</div><div class="step-label">Manual funding reminder</div><div class="step-status" id="s5s">Pending</div></div>
+    <div class="step" id="s6"><div class="step-num">7</div><div class="step-label">Funding skipped by app</div><div class="step-status" id="s6s">Pending</div></div>
     <div class="step" id="s7"><div class="step-num">8</div><div class="step-label">Unpause new contract</div><div class="step-status" id="s7s">Pending</div></div>
   </div>
   <div style="margin-top:14px;">
@@ -140,8 +126,8 @@
       <option value="2">Step 3 — Set global totals in new</option>
       <option value="3">Step 4 — Migrate top leaders</option>
       <option value="4">Step 5 — Read & migrate all users</option>
-      <option value="5">Step 6 — Approve USDT transfer</option>
-      <option value="6">Step 7 — Transfer USDT to new contract</option>
+      <option value="5">Step 6 — Manual funding reminder</option>
+      <option value="6">Step 7 — Funding skipped by app</option>
       <option value="7">Step 8 — Unpause new contract</option>
     </select>
   </div>
@@ -191,7 +177,6 @@ const OLD_ABI = [
   "function totalLeaderEarned() view returns (uint256)",
   "function totalLeaderWithdrawn() view returns (uint256)",
   "function paused() view returns (bool)",
-  "function adminWithdraw(uint256) external",
 ];
 
 const NEW_ABI = [
@@ -204,17 +189,10 @@ const NEW_ABI = [
   "function migrateUsers(tuple(address,address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256[10],uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,bool)[],tuple(uint256,uint256,uint256,uint256,uint256,uint256,bool,bool)[][]) external",
 ];
 
-const USDT_ABI = [
-  "function balanceOf(address) view returns (uint256)",
-  "function transfer(address, uint256) returns (bool)",
-  "function approve(address, uint256) returns (bool)",
-  "function allowance(address, address) view returns (uint256)",
-];
-
 // ── State ─────────────────────────────────────────────────────
 const OLD_TO_NEW_SCALE = 1000000000000n; // 1e12
 const RAW_18_DEC_THRESHOLD = 1000000000000000n; // values this large were already stored as 18-decimal
-let signerOld, signerNew, addrOld, addrNew;
+let signerNew, addrNew;
 let aborted = false;
 
 // ── Logging ───────────────────────────────────────────────────
@@ -245,33 +223,11 @@ function setProgress(done, total) {
   document.getElementById('progLabel').textContent = `${done} / ${total} users`;
 }
 
-function checkBothConnected() {
-  if (signerOld && signerNew) {
+function checkReady() {
+  if (signerNew) {
     document.getElementById('btnRun').disabled = false;
-    logOk('Both wallets connected — ready to migrate!');
+    logOk('New admin connected — ready to migrate data.');
   }
-}
-
-// ── Wallet: Old Admin ─────────────────────────────────────────
-async function connectOld() {
-  if (!window.ethereum) { alert('MetaMask not found'); return; }
-  const provider = new ethers.BrowserProvider(window.ethereum);
-  await provider.send('eth_requestAccounts', []);
-  const net = await provider.getNetwork();
-  if (net.chainId !== 56n) {
-    try {
-      await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x38' }] });
-    } catch(e) { alert('Switch to BSC in MetaMask'); return; }
-  }
-  const p2 = new ethers.BrowserProvider(window.ethereum);
-  signerOld = await p2.getSigner();
-  addrOld   = await signerOld.getAddress();
-  document.getElementById('dotOld').className = 'dot connected';
-  document.getElementById('addrOld').textContent = addrOld;
-  document.getElementById('btnOld').textContent = 'Connected ✓';
-  document.getElementById('btnOld').style.background = 'var(--green)';
-  logOk('Old Admin connected: ' + addrOld);
-  checkBothConnected();
 }
 
 // ── Wallet: New Admin ─────────────────────────────────────────
@@ -293,7 +249,7 @@ async function connectNew() {
   document.getElementById('btnNew').textContent = 'Connected ✓';
   document.getElementById('btnNew').style.background = 'var(--green)';
   logOk('New Admin connected: ' + addrNew);
-  checkBothConnected();
+  checkReady();
 }
 
 // ── Scale helpers ─────────────────────────────────────────────
@@ -390,12 +346,11 @@ async function readUser(oldC, wallet, uid, total, rootWallet) {
 let abortMigration = () => { aborted = true; logWarn('Abort requested — will stop after current batch'); };
 
 async function runMigration() {
-  if (!signerOld || !signerNew) { alert('Connect BOTH admin wallets first'); return; }
+  if (!signerNew) { alert('Connect New Admin wallet first'); return; }
   aborted = false;
 
   const oldAddr  = document.getElementById('oldAddr').value.trim();
   const newAddr  = document.getElementById('newAddr').value.trim();
-  const usdtAddr = document.getElementById('usdtAddr').value.trim();
   const batchSz  = parseInt(document.getElementById('batchSize').value) || 3;
   const delay    = parseInt(document.getElementById('batchDelay').value) || 1500;
 
@@ -406,10 +361,10 @@ async function runMigration() {
   document.getElementById('btnRun').disabled  = true;
   document.getElementById('btnAbort').disabled = false;
 
-  // Old contract signed by old admin, new contract signed by new admin
-  const oldC  = new ethers.Contract(oldAddr,  OLD_ABI,  signerOld);
+  // Old contract is read-only. New contract uses the connected owner/admin signer.
+  const readProvider = signerNew.provider;
+  const oldC  = new ethers.Contract(oldAddr,  OLD_ABI,  readProvider);
   const newC  = new ethers.Contract(newAddr,  NEW_ABI,  signerNew);
-  const usdtC = new ethers.Contract(usdtAddr, USDT_ABI, signerOld); // old admin holds USDT
 
   // Fetch rootWallet from new contract — used as fallback referrer for users with no sponsor
   const rootWallet = await newC.rootWallet();
@@ -547,45 +502,25 @@ async function runMigration() {
       setStep(4, failedBatches.length ? 'error' : 'done', `${migrated}/${allUsers.length} users ✓`);
       logOk(`Users migrated: ${migrated}/${allUsers.length}`);
       if (failedBatches.length) logWarn(`Failed batches: ${failedBatches.join(', ')} — reduce batch size and retry`);
-      if (aborted) { logWarn('Aborted before USDT transfer'); return; }
+      if (aborted) { logWarn('Aborted before final steps'); return; }
     }
 
-    // ── STEP 6: Approve USDT ──────────────────────────────────
+    // ── STEP 6: Manual funding reminder ───────────────────────
     if (resumeFrom <= 5) {
-      logStep('STEP 6 — Approve USDT');
-      setStep(5, 'active', 'Approving...');
-      const oldBal = await usdtC.balanceOf(oldAddr);
-      log(`  Old admin/contract USDT: ${ethers.formatUnits(oldBal, 18)} USDT`);
-      if (oldBal > 0n) {
-        const wdTx = await oldC.adminWithdraw(oldBal);
-        await wdTx.wait();
-        logOk(`Withdrew ${ethers.formatUnits(oldBal, 18)} USDT from old contract`);
-        const adminBal = await usdtC.balanceOf(addrOld);
-        const approveTx = await usdtC.approve(newAddr, adminBal);
-        await approveTx.wait();
-        logOk(`Approved ${ethers.formatUnits(adminBal, 18)} USDT for new contract`);
-        setStep(5, 'done', `Approved ${ethers.formatUnits(adminBal, 18)} USDT ✓`);
-      } else {
-        log('  No USDT in old contract — skipping');
-        setStep(5, 'done', 'Skipped (empty) ✓');
-      }
-      if (aborted) { logWarn('Aborted before transfer'); return; }
+      logStep('STEP 6 — Manual Funding Reminder');
+      setStep(5, 'active', 'Reminder...');
+      logWarn('Funding is NOT automated by this app.');
+      logWarn('After data migration, manually fund only the required USDT amount to the new contract.');
+      logWarn('For your next funding target, use about 3165 USDT only if that is the verified required amount.');
+      setStep(5, 'done', 'Manual ✓');
+      if (aborted) { logWarn('Aborted before final step'); return; }
     }
 
-    // ── STEP 7: Transfer USDT ─────────────────────────────────
+    // ── STEP 7: Funding skipped by app ────────────────────────
     if (resumeFrom <= 6) {
-      logStep('STEP 7 — Transfer USDT to New Contract');
-      setStep(6, 'active', 'Transferring...');
-      const adminBal2 = await usdtC.balanceOf(addrOld);
-      if (adminBal2 > 0n) {
-        const transferTx = await usdtC.transfer(newAddr, adminBal2);
-        await transferTx.wait();
-        logOk(`Transferred ${ethers.formatUnits(adminBal2, 18)} USDT to new contract`);
-        setStep(6, 'done', `${ethers.formatUnits(adminBal2, 18)} USDT ✓`);
-      } else {
-        log('  Admin wallet has no USDT — skipping');
-        setStep(6, 'done', 'Skipped ✓');
-      }
+      logStep('STEP 7 — Funding Skipped by App');
+      setStep(6, 'done', 'Skipped ✓');
+      logOk('No USDT was approved or transferred by the migration panel.');
     }
 
     // ── STEP 8: Unpause new ───────────────────────────────────
