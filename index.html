@@ -67,10 +67,27 @@
 <p class="subtitle">Migrate old contract (1e6) → new contract (1e18) via MetaMask</p>
 
 <!-- Wallet Bar -->
-<div class="wallet-bar">
-  <div class="dot" id="dot"></div>
-  <div id="walletAddr">Not connected</div>
-  <button class="btn-gold" id="btnConnect" onclick="connectWallet()">Connect MetaMask</button>
+<div class="card" style="margin-bottom:16px;">
+  <h2>🦊 Admin Wallets</h2>
+  <div class="row">
+    <div>
+      <label>Old Contract Admin <span style="color:var(--muted);font-size:0.72rem;">(adminWithdraw)</span></label>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+        <div class="dot" id="dotOld"></div>
+        <div id="addrOld" style="font-family:monospace;font-size:0.8rem;flex:1;color:var(--muted);">Not connected</div>
+        <button class="btn-gold" id="btnOld" onclick="connectOld()" style="white-space:nowrap;">Connect Old Admin</button>
+      </div>
+    </div>
+    <div>
+      <label>New Contract Admin <span style="color:var(--muted);font-size:0.72rem;">(pause / migrate / unpause)</span></label>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+        <div class="dot" id="dotNew"></div>
+        <div id="addrNew" style="font-family:monospace;font-size:0.8rem;flex:1;color:var(--muted);">Not connected</div>
+        <button class="btn-gold" id="btnNew" onclick="connectNew()" style="white-space:nowrap;">Connect New Admin</button>
+      </div>
+    </div>
+  </div>
+  <p style="font-size:0.78rem;color:var(--muted);">⚠️ Connect <b>Old Admin</b> first, then switch MetaMask to <b>New Admin</b> and connect. Both must be connected before starting.</p>
 </div>
 
 <!-- Config -->
@@ -184,7 +201,7 @@ const USDT_ABI = [
 
 // ── State ─────────────────────────────────────────────────────
 const SCALE = BigInt("1000000000000"); // 1e12
-let provider, signer, userAddr;
+let signerOld, signerNew, addrOld, addrNew;
 let aborted = false;
 
 // ── Logging ───────────────────────────────────────────────────
@@ -215,25 +232,55 @@ function setProgress(done, total) {
   document.getElementById('progLabel').textContent = `${done} / ${total} users`;
 }
 
-// ── Wallet ────────────────────────────────────────────────────
-async function connectWallet() {
+function checkBothConnected() {
+  if (signerOld && signerNew) {
+    document.getElementById('btnRun').disabled = false;
+    logOk('Both wallets connected — ready to migrate!');
+  }
+}
+
+// ── Wallet: Old Admin ─────────────────────────────────────────
+async function connectOld() {
   if (!window.ethereum) { alert('MetaMask not found'); return; }
-  provider = new ethers.BrowserProvider(window.ethereum);
+  const provider = new ethers.BrowserProvider(window.ethereum);
   await provider.send('eth_requestAccounts', []);
   const net = await provider.getNetwork();
   if (net.chainId !== 56n) {
     try {
       await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x38' }] });
-      provider = new ethers.BrowserProvider(window.ethereum);
     } catch(e) { alert('Switch to BSC in MetaMask'); return; }
   }
-  signer   = await provider.getSigner();
-  userAddr = await signer.getAddress();
-  document.getElementById('dot').className = 'dot connected';
-  document.getElementById('walletAddr').textContent = userAddr;
-  document.getElementById('btnConnect').textContent = 'Connected';
-  document.getElementById('btnRun').disabled = false;
-  logOk('Wallet connected: ' + userAddr);
+  const p2 = new ethers.BrowserProvider(window.ethereum);
+  signerOld = await p2.getSigner();
+  addrOld   = await signerOld.getAddress();
+  document.getElementById('dotOld').className = 'dot connected';
+  document.getElementById('addrOld').textContent = addrOld;
+  document.getElementById('btnOld').textContent = 'Connected ✓';
+  document.getElementById('btnOld').style.background = 'var(--green)';
+  logOk('Old Admin connected: ' + addrOld);
+  checkBothConnected();
+}
+
+// ── Wallet: New Admin ─────────────────────────────────────────
+async function connectNew() {
+  if (!window.ethereum) { alert('MetaMask not found'); return; }
+  const provider = new ethers.BrowserProvider(window.ethereum);
+  await provider.send('eth_requestAccounts', []);
+  const net = await provider.getNetwork();
+  if (net.chainId !== 56n) {
+    try {
+      await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x38' }] });
+    } catch(e) { alert('Switch to BSC in MetaMask'); return; }
+  }
+  const p2 = new ethers.BrowserProvider(window.ethereum);
+  signerNew = await p2.getSigner();
+  addrNew   = await signerNew.getAddress();
+  document.getElementById('dotNew').className = 'dot connected';
+  document.getElementById('addrNew').textContent = addrNew;
+  document.getElementById('btnNew').textContent = 'Connected ✓';
+  document.getElementById('btnNew').style.background = 'var(--green)';
+  logOk('New Admin connected: ' + addrNew);
+  checkBothConnected();
 }
 
 // ── Scale helper ──────────────────────────────────────────────
@@ -305,7 +352,7 @@ async function readUser(oldC, wallet, uid, total, rootWallet) {
 let abortMigration = () => { aborted = true; logWarn('Abort requested — will stop after current batch'); };
 
 async function runMigration() {
-  if (!signer) { alert('Connect wallet first'); return; }
+  if (!signerOld || !signerNew) { alert('Connect BOTH admin wallets first'); return; }
   aborted = false;
 
   const oldAddr  = document.getElementById('oldAddr').value.trim();
@@ -321,9 +368,10 @@ async function runMigration() {
   document.getElementById('btnRun').disabled  = true;
   document.getElementById('btnAbort').disabled = false;
 
-  const oldC  = new ethers.Contract(oldAddr,  OLD_ABI,  signer);
-  const newC  = new ethers.Contract(newAddr,  NEW_ABI,  signer);
-  const usdtC = new ethers.Contract(usdtAddr, USDT_ABI, signer);
+  // Old contract signed by old admin, new contract signed by new admin
+  const oldC  = new ethers.Contract(oldAddr,  OLD_ABI,  signerOld);
+  const newC  = new ethers.Contract(newAddr,  NEW_ABI,  signerNew);
+  const usdtC = new ethers.Contract(usdtAddr, USDT_ABI, signerOld); // old admin holds USDT
 
   // Fetch rootWallet from new contract — used as fallback referrer for users with no sponsor
   const rootWallet = await newC.rootWallet();
@@ -485,7 +533,7 @@ async function runMigration() {
       await wdTx.wait();
       logOk(`Withdrew ${ethers.formatUnits(oldBal, 6)} USDT from old contract`);
       // Approve new contract
-      const adminBal = await usdtC.balanceOf(userAddr);
+      const adminBal = await usdtC.balanceOf(addrOld);
       const approveTx = await usdtC.approve(newAddr, adminBal);
       await approveTx.wait();
       logOk(`Approved ${ethers.formatUnits(adminBal, 6)} USDT for new contract`);
@@ -500,7 +548,7 @@ async function runMigration() {
     // ── STEP 7: Transfer USDT ─────────────────────────────────
     logStep('STEP 7 — Transfer USDT to New Contract');
     setStep(6, 'active', 'Transferring...');
-    const adminBal2 = await usdtC.balanceOf(userAddr);
+    const adminBal2 = await usdtC.balanceOf(addrOld);
     if (adminBal2 > 0n) {
       const transferTx = await usdtC.transfer(newAddr, adminBal2);
       await transferTx.wait();
